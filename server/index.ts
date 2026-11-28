@@ -1,23 +1,69 @@
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Duplex } from "node:stream";
 import { Server } from "@hocuspocus/server";
-import { SQLite } from "@hocuspocus/extension-sqlite";
+import next from "next";
+import { collabConfiguration, registerHocuspocus, type CollabContext } from "../src/lib/server/collab";
 
-const port = Number(process.env.PORT ?? 1234);
+type RequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
+type UpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
 
-// Document names are random note IDs from the web app. Reject anything else
-// so the server can't be used as a general-purpose Yjs relay.
-const VALID_NAME = /^[A-Za-z0-9_-]{6,32}$/;
+/**
+ * One process, one port: Next.js serves pages and API routes, and WebSocket
+ * upgrades on /collab go to Hocuspocus. Sharing the origin means the sync
+ * server can read the same session cookie as the app.
+ */
+export async function startServer(opts: { port: number; withNext?: boolean; dev?: boolean }) {
+  let handleRequest: RequestHandler | null = null;
+  let handleUpgrade: UpgradeHandler | null = null;
 
-const server = new Server({
-  name: "collab-notes",
-  port,
-  // Persist Yjs updates; writes are debounced by Hocuspocus.
-  extensions: [new SQLite({ database: process.env.DB_PATH ?? "notes.sqlite" })],
-  websocketOptions: { maxPayload: 1024 * 1024 },
-  async onConnect({ documentName }) {
-    if (!VALID_NAME.test(documentName)) {
-      throw new Error("Invalid document name");
-    }
-  },
-});
+  if (opts.withNext !== false) {
+    const app = next({ dev: opts.dev ?? false, port: opts.port });
+    await app.prepare();
+    handleRequest = app.getRequestHandler();
+    handleUpgrade = app.getUpgradeHandler();
+  }
 
-server.listen();
+  const server = new Server<CollabContext>({
+    ...collabConfiguration(),
+    port: opts.port,
+    quiet: true,
+    stopOnSignals: false,
+    websocketOptions: { maxPayload: 2 * 1024 * 1024 },
+
+    // Plain HTTP goes to Next.js. Rejecting with no error tells Hocuspocus
+    // the request was already handled.
+    async onRequest({ request, response }) {
+      if (!handleRequest) return;
+      await handleRequest(request, response);
+      return Promise.reject();
+    },
+
+    // Only /collab is ours; other upgrades (e.g. Next.js hot reload) go to Next.
+    async onUpgrade({ request, socket, head }) {
+      const path = (request.url ?? "").split("?")[0];
+      if (path === "/collab") return;
+      if (handleUpgrade) await handleUpgrade(request, socket, head);
+      else socket.destroy();
+      return Promise.reject();
+    },
+  });
+
+  registerHocuspocus(server.hocuspocus);
+  await server.listen();
+  return server;
+}
+
+const isMain = !!process.argv[1] && /server[\\/]index\.ts$/.test(process.argv[1]);
+if (isMain) {
+  const dev = process.env.NODE_ENV !== "production";
+  const port = Number(process.env.PORT ?? 3000);
+  startServer({ port, dev }).then((server) => {
+    console.log(`> Collab Notes ready on http://localhost:${port} (${dev ? "development" : "production"})`);
+    const shutdown = async () => {
+      await server.destroy();
+      process.exit(0);
+    };
+    process.on("SIGINT", shutdown);
+    process.on("SIGTERM", shutdown);
+  });
+}

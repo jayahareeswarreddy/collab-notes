@@ -1,0 +1,78 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useMe } from "@/lib/me";
+import { forgetNote, loadRecent } from "@/lib/recent";
+import { timeAgo } from "@/lib/time";
+import UserMenu from "./UserMenu";
+import { Icon } from "./Icon";
+
+type Row = { id: string; title: string; at: number; owned: boolean; linkAccess?: "edit" | "view" | "private" };
+
+export function HomeUser() {
+  const me = useMe();
+  return <UserMenu me={me} next="/" />;
+}
+
+/** Signed-in notes from the server, merged with notes opened in this browser. */
+export function NotesList() {
+  const me = useMe();
+  const [server, setServer] = useState<Row[] | null>(null);
+  const [local, setLocal] = useState(loadRecent);
+
+  useEffect(() => {
+    if (!me?.user) return;
+    let alive = true;
+    fetch("/api/notes")
+      .then((r) => r.json())
+      .then((d: { notes: { id: string; title: string; updatedAt: number; owned: boolean; linkAccess: Row["linkAccess"] }[] }) => {
+        if (alive) setServer(d.notes.map((n) => ({ id: n.id, title: n.title, at: n.updatedAt, owned: n.owned, linkAccess: n.linkAccess })));
+      })
+      .catch(() => alive && setServer([]));
+    return () => {
+      alive = false;
+    };
+  }, [me]);
+
+  const rows = new Map<string, Row>();
+  for (const n of local) rows.set(n.id, { id: n.id, title: n.title, at: n.visitedAt, owned: false });
+  for (const n of server ?? []) rows.set(n.id, { ...n, at: Math.max(n.at, rows.get(n.id)?.at ?? 0) });
+  const list = [...rows.values()].sort((a, b) => b.at - a.at);
+
+  if (!list.length) return null;
+
+  return (
+    <section aria-labelledby="your-notes" className="pb-12">
+      <h2 id="your-notes" className="mb-3 text-sm font-semibold text-muted">
+        {me?.user ? "Your notes" : "Recently opened in this browser"}
+      </h2>
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
+        {list.slice(0, 30).map((n) => (
+          <li key={n.id} className="group flex items-center">
+            <Link href={`/n/${n.id}`} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 hover:bg-hover">
+              <Icon name={n.linkAccess === "private" ? "lock" : n.linkAccess === "view" ? "eye" : "file"} className="shrink-0 text-muted" />
+              <span className={`truncate ${n.title ? "font-medium" : "text-muted"}`}>{n.title || "Untitled"}</span>
+              {n.owned && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">Owner</span>}
+              <span className="ml-auto shrink-0 text-xs text-muted">{timeAgo(n.at)}</span>
+            </Link>
+            {!n.owned && (
+              <button
+                onClick={() => {
+                  forgetNote(n.id);
+                  setLocal(loadRecent());
+                  setServer((s) => s?.filter((x) => x.id !== n.id) ?? null);
+                }}
+                aria-label={`Remove ${n.title || "Untitled"} from this list`}
+                title="Remove from list"
+                className="mr-2 grid size-7 place-items-center rounded-md text-muted opacity-0 group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100"
+              >
+                <Icon name="close" size={14} />
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}

@@ -44,3 +44,8 @@ next-env.d.ts
 *.sqlite
 *.sqlite-journal
 !.env.example
+/data
+
+# playwright
+/test-results
+/playwright-report
