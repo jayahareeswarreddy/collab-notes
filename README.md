@@ -2,6 +2,8 @@
 
 Real-time collaborative notes. Share a link and write together, with live cursors, comments, version history and private or view-only sharing. Every edit merges conflict-free, even when someone was offline.
 
+**Live demo: https://collab-notes-w0qg.onrender.com** (free hosting: the first visit may take ~30s to wake up, and notes reset on redeploy). Open the same note in two windows to try it.
+
 [![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jayahareeswarreddy/collab-notes)
 
 ![Two people editing the same note](docs/demo.gif)
