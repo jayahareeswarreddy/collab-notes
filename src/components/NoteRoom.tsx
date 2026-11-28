@@ -72,7 +72,7 @@ function Workspace({ meta, me, onMetaChange, reloadMeta }: { meta: NoteMeta; me:
   // --- identity: signed-in name wins; color is per browser ---
   const [local, setLocal] = useState(loadIdentity);
   const identity: Identity = useMemo(
-    () => (me?.user ? { ...local, name: me.user.name, avatar: me.user.avatar } : local),
+    () => (me?.user ? { ...local, name: me.user.name, avatar: me.user.avatar, uid: `user:${me.user.id}` } : local),
     [local, me],
   );
 
@@ -377,8 +377,11 @@ function useFollow(editor: Editor | null, provider: HocuspocusProvider, sid: str
 }
 
 function Presence({ peers, selfId, followSid, onFollow, onRename }: { peers: Peer[]; selfId?: number; followSid: string | null; onFollow: (sid: string | null) => void; onRename: ((name: string) => void) | null }) {
-  const others = peers.filter((p) => p.clientId !== selfId);
   const self = peers.find((p) => p.clientId === selfId);
+  const person = (p: Peer) => p.user.uid ?? p.user.sid;
+  // One entry per person: your own other tabs and anyone's duplicate tabs collapse.
+  const others = [...new Map(peers.filter((p) => !self || person(p) !== person(self)).map((p) => [person(p), p])).values()];
+  const myTabs = self ? peers.filter((p) => person(p) === person(self)).length : 1;
   const shown = others.slice(0, 3);
   return (
     <div className="flex items-center gap-2">
@@ -421,7 +424,7 @@ function Presence({ peers, selfId, followSid, onFollow, onRename }: { peers: Pee
           className="hidden items-center gap-1.5 rounded-md px-1.5 py-1 text-sm enabled:hover:bg-hover md:flex"
         >
           <span className="size-2.5 rounded-full" style={{ background: self.user.color }} />
-          {self.user.name} <span className="text-muted">(you)</span>
+          {self.user.name} <span className="text-muted">(you{myTabs > 1 ? ` · ${myTabs} tabs` : ""})</span>
         </button>
       )}
     </div>
