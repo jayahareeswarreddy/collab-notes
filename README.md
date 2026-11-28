@@ -1,36 +1,74 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Collab Notes
 
-## Getting Started
+Real-time collaborative notes. Open a note, share the link, and edit together, with live cursors, presence avatars and offline edits that merge cleanly when you reconnect.
 
-First, run the development server:
+> Project 1 of a series on real-time and developer tooling. Next up: a collaborative whiteboard built on the same sync engine.
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+## Features
+
+- **Conflict-free co-editing.** Every note is a [Yjs](https://yjs.dev) CRDT document, so concurrent edits from any number of people always converge to the same result, with no locking and no "someone else is editing" banners.
+- **Live cursors and presence.** See each collaborator's caret and name as they type, plus avatars of everyone in the note.
+- **Offline-tolerant.** Keep typing when the connection drops. Changes sync as soon as it comes back.
+- **Persistence.** The sync server stores document updates in SQLite, so notes survive restarts.
+- **Rich text.** Headings, lists, quotes, code blocks and Markdown shortcuts (`# `, `- `, `> `, ` ``` `).
+- **No sign-up.** Each browser gets an anonymous name and color, which you can rename.
+
+## Architecture
+
+```
+ Browser A ─┐                         ┌──────────────────────┐
+            │  WebSocket (Yjs sync +  │  Hocuspocus server   │
+ Browser B ─┼─ awareness protocol) ──►│  server/index.ts     │──► SQLite
+            │                         │  validates note IDs  │
+ Browser C ─┘                         └──────────────────────┘
+
+ Next.js app (src/): landing page, /new → random note ID, /n/[id] → editor
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+| Layer | Choice | Why |
+|---|---|---|
+| Editor | Tiptap 3 (ProseMirror) | Mature rich-text model with first-class Yjs bindings |
+| Sync model | Yjs CRDT | Merges concurrent and offline edits without a central lock |
+| Sync server | Hocuspocus | Yjs WebSocket server with hooks for auth and persistence |
+| Storage | SQLite | Zero-config persistence; swappable for Postgres or Redis |
+| App | Next.js 16 (App Router, Partial Prerendering) | Static shell with the note loaded client-side |
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+**Key decisions**
+- The editor and WebSocket only run in the browser (`next/dynamic` with `ssr: false`), so the server never opens sync connections during rendering.
+- Undo/redo comes from Yjs rather than ProseMirror's history, so undo only reverts *your* changes, not your collaborators'.
+- The server rejects any document name that isn't a note ID (`onConnect` hook), so it can't be used as an open Yjs relay. WebSocket payloads are capped at 1 MB.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Running locally
 
-## Learn More
+```bash
+npm install
+npm run dev        # Next.js on :3000 and the sync server on :1234
+```
 
-To learn more about Next.js, take a look at the following resources:
+Open http://localhost:3000, click **New note**, then open the same URL in a second window.
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+| Script | What it does |
+|---|---|
+| `npm run dev` | Web app and sync server together |
+| `npm test` | Integration tests: starts a real sync server and connects two Yjs clients |
+| `npm run lint` / `npm run typecheck` | ESLint / TypeScript |
+| `npm run build` | Production build |
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+## Tests
 
-## Deploy on Vercel
+[`test/sync.test.ts`](test/sync.test.ts) runs against a real server process:
+1. Two clients make concurrent edits, and both converge to the same text.
+2. The server restarts, and a new client loads the persisted note.
+3. An invalid document name is rejected with `permission-denied`.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Roadmap
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- [ ] Accounts and private notes (access checks in `onAuthenticate`)
+- [ ] Note list and titles
+- [ ] Version history (Yjs snapshots)
+- [ ] Comments
+- [ ] Deploy: web on Vercel, sync server on Fly.io or Railway
+
+## License
+
+MIT
