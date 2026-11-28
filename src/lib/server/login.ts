@@ -19,5 +19,7 @@ export function safeNext(next: string | null | undefined) {
 }
 
 export function appOrigin(req: Request) {
-  return process.env.APP_URL ?? new URL(req.url).origin;
+  // Behind a proxy the request URL is internal; prefer the configured public URL.
+  // RENDER_EXTERNAL_URL is set automatically on Render.
+  return process.env.APP_URL || process.env.RENDER_EXTERNAL_URL || new URL(req.url).origin;
 }

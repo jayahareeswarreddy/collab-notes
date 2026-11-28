@@ -1,0 +1,16 @@
+# One-click deploy: https://render.com/deploy?repo=https://github.com/jayahareeswarreddy/collab-notes
+services:
+  - type: web
+    name: collab-notes
+    runtime: docker
+    plan: free
+    healthCheckPath: /
+    envVars:
+      - key: AUTH_SECRET
+        generateValue: true
+      # Optional: GitHub sign-in. Create an OAuth app with callback
+      # https://<your-app>.onrender.com/api/auth/github/callback
+      - key: GITHUB_CLIENT_ID
+        sync: false
+      - key: GITHUB_CLIENT_SECRET
+        sync: false

@@ -2,6 +2,8 @@
 
 Real-time collaborative notes. Share a link and write together, with live cursors, comments, version history and private or view-only sharing. Every edit merges conflict-free, even when someone was offline.
 
+[![Deploy to Render](https://render.com/images/deploy-to-render-button.svg)](https://render.com/deploy?repo=https://github.com/jayahareeswarreddy/collab-notes)
+
 ![Two people editing the same note](docs/demo.gif)
 
 | Editor | Comments |
@@ -92,6 +94,8 @@ docker run -p 3000:3000 -v collab-data:/data \
   -e APP_URL=https://your-domain \
   collab-notes
 ```
+
+**Render (one click):** use the Deploy button above. The free plan works, but has no persistent disk, so notes reset when the service restarts or redeploys. Add a disk (paid) mounted at `/data` to keep them.
 
 This works on any host that supports WebSockets and a persistent disk (Fly.io, Railway, Render, a VPS). Serverless platforms like Vercel can't host the WebSocket server.
 
