@@ -15,14 +15,12 @@ export function HomeUser() {
   return <UserMenu me={me} next="/" />;
 }
 
-/** Signed-in notes from the server, merged with notes opened in this browser. */
+/** Notes you own or opened (from the server), merged with notes opened in this browser. */
 export function NotesList() {
-  const me = useMe();
   const [server, setServer] = useState<Row[] | null>(null);
   const [local, setLocal] = useState(loadRecent);
 
   useEffect(() => {
-    if (!me?.user) return;
     let alive = true;
     fetch("/api/notes")
       .then((r) => r.json())
@@ -33,7 +31,23 @@ export function NotesList() {
     return () => {
       alive = false;
     };
-  }, [me]);
+  }, []);
+
+  const [error, setError] = useState<string | null>(null);
+
+  function hide(id: string) {
+    forgetNote(id);
+    setLocal(loadRecent());
+    setServer((s) => s?.filter((x) => x.id !== id) ?? null);
+  }
+
+  async function remove(n: Row) {
+    if (!window.confirm(`Delete "${n.title || "Untitled"}" for everyone? This can't be undone.`)) return;
+    setError(null);
+    const res = await fetch(`/api/notes/${n.id}`, { method: "DELETE" });
+    if (res.ok || res.status === 404) hide(n.id);
+    else setError("Couldn't delete that note. Try again.");
+  }
 
   const rows = new Map<string, Row>();
   for (const n of local) rows.set(n.id, { id: n.id, title: n.title, at: n.visitedAt, owned: false });
@@ -45,8 +59,9 @@ export function NotesList() {
   return (
     <section aria-labelledby="your-notes" className="pb-12">
       <h2 id="your-notes" className="mb-3 text-sm font-semibold text-muted">
-        {me?.user ? "Your notes" : "Recently opened in this browser"}
+        Your notes
       </h2>
+      {error && <p role="alert" className="mb-2 text-sm text-red-600 dark:text-red-400">{error}</p>}
       <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line">
         {list.slice(0, 30).map((n) => (
           <li key={n.id} className="group flex items-center">
@@ -56,16 +71,21 @@ export function NotesList() {
               {n.owned && <span className="rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent">Owner</span>}
               <span className="ml-auto shrink-0 text-xs text-muted">{timeAgo(n.at)}</span>
             </Link>
-            {!n.owned && (
+            {n.owned ? (
               <button
-                onClick={() => {
-                  forgetNote(n.id);
-                  setLocal(loadRecent());
-                  setServer((s) => s?.filter((x) => x.id !== n.id) ?? null);
-                }}
+                onClick={() => remove(n)}
+                aria-label={`Delete ${n.title || "Untitled"}`}
+                title="Delete note"
+                className="mr-2 grid size-8 place-items-center rounded-md text-muted hover:bg-red-500/10 hover:text-red-600 dark:hover:text-red-400"
+              >
+                <Icon name="trash" size={15} />
+              </button>
+            ) : (
+              <button
+                onClick={() => hide(n.id)}
                 aria-label={`Remove ${n.title || "Untitled"} from this list`}
-                title="Remove from list"
-                className="mr-2 grid size-7 place-items-center rounded-md text-muted opacity-0 group-hover:opacity-100 hover:bg-hover focus-visible:opacity-100"
+                title="Remove from list (doesn't delete the note)"
+                className="mr-2 grid size-8 place-items-center rounded-md text-muted hover:bg-hover"
               >
                 <Icon name="close" size={14} />
               </button>

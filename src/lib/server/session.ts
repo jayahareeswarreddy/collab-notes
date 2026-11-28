@@ -1,6 +1,25 @@
 import { SignJWT, jwtVerify } from "jose";
+import { createHash, randomBytes } from "node:crypto";
 
 export const SESSION_COOKIE = "cn_session";
+
+/**
+ * Signed-out browsers get a random secret in an httpOnly cookie. Notes they
+ * create store only its hash, so the database can't be used to impersonate them.
+ */
+export const ANON_COOKIE = "cn_anon";
+export const newAnonSecret = () => randomBytes(24).toString("base64url");
+export const anonIdFor = (secret: string | null | undefined) =>
+  secret && /^[\w-]{20,64}$/.test(secret) ? createHash("sha256").update(secret).digest("hex") : null;
+export const anonCookie = (secret: string) => ({
+  name: ANON_COOKIE,
+  value: secret,
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: process.env.NODE_ENV === "production",
+  path: "/",
+  maxAge: 60 * 60 * 24 * 365 * 2,
+});
 const MAX_AGE = 60 * 60 * 24 * 30; // 30 days
 
 export type Session = { id: string; login: string; name: string; avatar: string | null };

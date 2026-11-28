@@ -110,7 +110,7 @@ export default function ShareDialog({ meta, me, onChange, onClose }: { meta: Not
             <p className="text-sm text-muted">
               {meta.owner
                 ? `${meta.owner.name} owns this note. ${meta.linkAccess === "edit" ? "Anyone with the link can edit." : "Anyone with the link can view."}`
-                : "This note was created without an account, so anyone with the link can edit it."}
+                : `Only the person who created this note can change its sharing or delete it. ${meta.linkAccess === "edit" ? "Anyone with the link can edit." : "Anyone with the link can view."}`}
               {!me?.user && me && (me.providers.github || me.providers.dev) && (
                 <>
                   {" "}

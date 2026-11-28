@@ -56,6 +56,9 @@ function open() {
       PRIMARY KEY (user_id, note_id)
     );
   `);
+  // Migration: notes created without an account remember which browser made them.
+  const cols = db.prepare("PRAGMA table_info(notes)").all() as { name: string }[];
+  if (!cols.some((c) => c.name === "anon_owner")) db.exec("ALTER TABLE notes ADD COLUMN anon_owner TEXT");
   return db;
 }
 
@@ -79,6 +82,8 @@ export type UserRow = { id: string; login: string; name: string; avatar_url: str
 export type NoteRow = {
   id: string;
   owner_id: string | null;
+  /** Hash of the creating browser's secret, for notes made without an account. */
+  anon_owner: string | null;
   title: string;
   link_access: LinkAccess;
   created_at: number;
@@ -92,9 +97,25 @@ export function getNote(id: string): NoteRow | undefined {
   return db.prepare("SELECT * FROM notes WHERE id = ?").get(id) as NoteRow | undefined;
 }
 
-export function createNote(id: string, ownerId: string | null) {
+export function createNote(id: string, ownerId: string | null, anonOwner: string | null = null) {
   const now = Date.now();
-  db.prepare("INSERT INTO notes (id, owner_id, created_at, updated_at) VALUES (?, ?, ?, ?)").run(id, ownerId, now, now);
+  db.prepare("INSERT INTO notes (id, owner_id, anon_owner, created_at, updated_at) VALUES (?, ?, ?, ?, ?)").run(
+    id,
+    ownerId,
+    ownerId ? null : anonOwner,
+    now,
+    now,
+  );
+}
+
+/** Notes this browser created while signed out. */
+export function listNotesForAnon(anonOwner: string) {
+  return db
+    .prepare(
+      `SELECT id, title, link_access, updated_at, 1 AS owned FROM notes
+       WHERE owner_id IS NULL AND anon_owner = ? ORDER BY updated_at DESC LIMIT 200`,
+    )
+    .all(anonOwner) as { id: string; title: string; link_access: LinkAccess; updated_at: number; owned: number }[];
 }
 
 export function setLinkAccess(id: string, access: LinkAccess) {

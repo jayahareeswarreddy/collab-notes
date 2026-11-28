@@ -2,7 +2,7 @@ import * as Y from "yjs";
 import { Database } from "@hocuspocus/extension-database";
 import type { Configuration, Hocuspocus } from "@hocuspocus/server";
 import { NOTE_ID, getNote, latestVersionTime, loadDocument, recordVisit, saveVersion, storeDocument } from "./db";
-import { SESSION_COOKIE, readCookie, verifySessionToken, type Session } from "./session";
+import { ANON_COOKIE, SESSION_COOKIE, anonIdFor, readCookie, verifySessionToken, type Session } from "./session";
 import { accessFor, canEdit, type Access } from "./access";
 
 export type CollabContext = { user: Session | null; access: Access };
@@ -34,8 +34,9 @@ export function collabConfiguration(): Partial<Configuration<CollabContext>> {
       const note = getNote(documentName);
       if (!note) throw new Error("Note not found");
 
-      const user = await verifySessionToken(readCookie(requestHeaders.get("cookie"), SESSION_COOKIE));
-      const access = accessFor(note, user);
+      const cookie = requestHeaders.get("cookie");
+      const user = await verifySessionToken(readCookie(cookie, SESSION_COOKIE));
+      const access = accessFor(note, { user, anonId: anonIdFor(readCookie(cookie, ANON_COOKIE)) });
       if (access === "none") throw new Error("Forbidden");
 
       connectionConfig.readOnly = !canEdit(access);

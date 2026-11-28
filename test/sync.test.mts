@@ -118,6 +118,19 @@ test("private notes: only the owner can connect", async () => {
   owner.close();
 });
 
+test("notes made without an account belong to the browser that created them", async () => {
+  const { anonIdFor, ANON_COOKIE } = await import("../src/lib/server/session");
+  const secret = "creator-browser-secret-0123456789";
+  db.createNote("anonpriv01", null, anonIdFor(secret));
+  db.setLinkAccess("anonpriv01", "private");
+
+  assert.equal(await connect("anonpriv01").denied, "permission-denied", "another browser");
+  assert.equal(await connect("anonpriv01", `${ANON_COOKIE}=someone-else-secret-0123456789`).denied, "permission-denied");
+  const creator = connect("anonpriv01", `${ANON_COOKIE}=${secret}`);
+  await creator.synced;
+  creator.close();
+});
+
 test("view-only links cannot change the document", async () => {
   db.createNote("viewonly01", alice.id);
   db.setLinkAccess("viewonly01", "view");

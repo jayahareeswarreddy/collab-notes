@@ -184,3 +184,65 @@ test("theme toggle persists", async ({ browser }) => {
   if (wasDark) await expect(html).not.toHaveClass(/dark/);
   else await expect(html).toHaveClass(/dark/);
 });
+
+test("your caret stays with your own words when someone types at the same spot", async ({ browser }) => {
+  const a = await person(browser);
+  const b = await person(browser);
+  const url = await newNote(a);
+  await b.goto(url);
+
+  // Title (plain textarea with its own caret handling)
+  await title(a).click();
+  await a.keyboard.type("Hello", { delay: 20 });
+  await expect(title(b)).toHaveValue("Hello");
+  await title(b).click();
+  await b.keyboard.press("End");
+  await b.keyboard.type(" [B]", { delay: 20 });
+  await expect(title(a)).toHaveValue("Hello [B]");
+  await a.keyboard.type(" world", { delay: 20 });
+  await expect(title(b)).toHaveValue("Hello world [B]");
+
+  // Body (ProseMirror + Yjs)
+  await body(a).click();
+  await a.keyboard.type("Mine", { delay: 20 });
+  await expect(body(b)).toContainText("Mine");
+  await body(b).click();
+  await b.keyboard.press("End");
+  await b.keyboard.type(" theirs", { delay: 20 });
+  await expect(body(a)).toContainText("Mine theirs");
+  await a.keyboard.type(" too", { delay: 20 });
+  // Read the paragraph without remote cursor name tags.
+  const text = () =>
+    body(b).locator("p").first().evaluate((el) => {
+      const copy = el.cloneNode(true) as HTMLElement;
+      copy.querySelectorAll(".collaboration-carets__caret").forEach((c) => c.remove());
+      return copy.textContent;
+    });
+  await expect.poll(text).toBe("Mine too theirs");
+});
+
+test("the browser that created a note can delete it; others can't", async ({ browser }) => {
+  const creator = await person(browser);
+  const visitor = await person(browser);
+  const url = await newNote(creator);
+  await title(creator).fill("Throwaway");
+  await expect(creator.getByRole("status")).toHaveText("Saved");
+
+  // A visitor with the link can edit but gets no delete or sharing controls.
+  await visitor.goto(url);
+  await visitor.getByRole("button", { name: "Share" }).click();
+  await expect(visitor.getByRole("button", { name: "Delete note" })).toHaveCount(0);
+  await expect(visitor.getByText(/Only the person who created this note/)).toBeVisible();
+  const status = await visitor.evaluate(async (u) => (await fetch(`/api/notes/${u.split("/").pop()}`, { method: "DELETE" })).status, url);
+  expect(status).toBe(403);
+  await visitor.goto("/");
+  await expect(visitor.getByRole("button", { name: "Delete Throwaway" })).toHaveCount(0);
+
+  // The creator deletes it from the home page list.
+  await creator.goto("/");
+  creator.once("dialog", (d) => d.accept());
+  await creator.getByRole("button", { name: "Delete Throwaway" }).click();
+  await expect(creator.getByRole("link", { name: /Throwaway/ })).toHaveCount(0);
+  await visitor.goto(url);
+  await expect(visitor.getByRole("heading", { name: "Note not found" })).toBeVisible();
+});

@@ -22,22 +22,17 @@ export default function TitleInput({
   const ref = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const observer = (_e: Y.YTextEvent, tr: Y.Transaction) => {
+    const observer = (e: Y.YTextEvent, tr: Y.Transaction) => {
       const el = ref.current;
       const next = ytext.toString();
       if (tr.local || !el || document.activeElement !== el) return setValue(next);
-      // Shift the caret by however much text was inserted/removed before it.
-      const caret = el.selectionStart;
-      let shift = 0;
-      let index = 0;
-      for (const d of _e.delta) {
-        if (index > caret) break;
-        if (d.retain) index += d.retain;
-        else if (typeof d.insert === "string") shift += d.insert.length;
-        else if (d.delete) shift -= Math.min(d.delete, caret - index);
-      }
-      setValue(next);
-      requestAnimationFrame(() => el.setSelectionRange(caret + shift, caret + shift));
+      // Update the DOM and caret in the same tick: deferring the caret (e.g. to
+      // the next frame) lets fast remote keystrokes read a stale position.
+      const start = mapThroughDelta(el.selectionStart, e.delta);
+      const end = mapThroughDelta(el.selectionEnd, e.delta);
+      el.value = next;
+      el.setSelectionRange(start, end);
+      setValue(next); // React sees the DOM already matches and leaves the caret alone
     };
     ytext.observe(observer);
     return () => ytext.unobserve(observer);
@@ -90,4 +85,24 @@ export default function TitleInput({
       className="w-full resize-none overflow-hidden bg-transparent focus-visible:outline-none text-[2.5rem] leading-tight font-bold tracking-tight outline-none placeholder:text-faint"
     />
   );
+}
+
+/**
+ * Where a caret ends up after a remote edit. Text inserted strictly before the
+ * caret pushes it right; text inserted exactly at the caret goes after it, so
+ * you keep typing your own words instead of jumping past someone else's.
+ */
+export function mapThroughDelta(pos: number, delta: Y.YTextEvent["delta"]) {
+  let index = 0; // position in the old text
+  let shift = 0;
+  for (const d of delta) {
+    if (index >= pos) break;
+    if (d.retain) index += d.retain;
+    else if (typeof d.insert === "string") shift += d.insert.length;
+    else if (d.delete) {
+      shift -= Math.min(d.delete, pos - index);
+      index += d.delete;
+    }
+  }
+  return Math.max(0, pos + shift);
 }
