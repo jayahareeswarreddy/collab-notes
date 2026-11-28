@@ -11,10 +11,12 @@ export default function TitleInput({
   ytext,
   editable,
   onEnter,
+  onFocusChange,
 }: {
   ytext: Y.Text;
   editable: boolean;
   onEnter: () => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const [value, setValue] = useState(() => ytext.toString());
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -77,13 +79,15 @@ export default function TitleInput({
       aria-label="Note title"
       placeholder="Untitled"
       onChange={(e) => onChange(e.target.value)}
+      onFocus={() => editable && onFocusChange?.(true)}
+      onBlur={() => onFocusChange?.(false)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || (e.key === "ArrowDown" && e.currentTarget.selectionStart === value.length)) {
           e.preventDefault();
           onEnter();
         }
       }}
-      className="w-full resize-none overflow-hidden bg-transparent text-[2.5rem] leading-tight font-bold tracking-tight outline-none placeholder:text-faint"
+      className="w-full resize-none overflow-hidden bg-transparent focus-visible:outline-none text-[2.5rem] leading-tight font-bold tracking-tight outline-none placeholder:text-faint"
     />
   );
 }

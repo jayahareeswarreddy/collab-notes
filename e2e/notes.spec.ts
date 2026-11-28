@@ -25,7 +25,9 @@ test("two people co-edit title and body, and see each other", async ({ browser }
   await b.goto(url);
 
   await title(a).fill("Sprint planning");
+  await expect(b.getByText(/is editing the title/)).toBeVisible(); // title has no in-text cursor
   await body(a).click();
+  await expect(b.getByText(/is editing the title/)).toHaveCount(0);
   await a.keyboard.type("Hello from A. ");
   await body(b).click();
   await b.keyboard.press("End");

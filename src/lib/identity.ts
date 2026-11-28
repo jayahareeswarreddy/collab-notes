@@ -39,7 +39,7 @@ export function saveIdentity(identity: Saved) {
 export const initials = (name: string) =>
   name
     .split(/\s+/)
-    .filter(Boolean)
+    .filter((w) => /^\p{L}/u.test(w)) // "Badger 93" → "B", not "B9"
     .slice(0, 2)
     .map((w) => w[0]!.toUpperCase())
     .join("") || "?";

@@ -62,7 +62,8 @@ export default function NoteRoom({ id }: { id: string }) {
 
 type Status = "connecting" | "connected" | "disconnected";
 type Panel = "comments" | "history" | null;
-type Peer = { clientId: number; user: Identity };
+/** `field` is "title" while that person's caret is in the title box. */
+type Peer = { clientId: number; user: Identity; field: "title" | null };
 
 function Workspace({ meta, me, onMetaChange, reloadMeta }: { meta: NoteMeta; me: Me | null; onMetaChange: (m: NoteMeta) => void; reloadMeta: () => void }) {
   const noteId = meta.id;
@@ -95,7 +96,7 @@ function Workspace({ meta, me, onMetaChange, reloadMeta }: { meta: NoteMeta; me:
     const updatePeers = () => {
       const list: Peer[] = [];
       p.awareness?.getStates().forEach((s, clientId) => {
-        if (s.user?.name) list.push({ clientId, user: s.user as Identity });
+        if (s.user?.name) list.push({ clientId, user: s.user as Identity, field: s.field === "title" ? "title" : null });
       });
       setPeers(list);
     };
@@ -280,7 +281,13 @@ function Room(props: {
             <VersionPreview preview={preview} canRestore={canEdit} onRestore={restore} onExit={() => setPreview(null)} />
           ) : (
             <>
-              <TitleInput ytext={titleText} editable={canEdit} onEnter={() => editor?.commands.focus("start")} />
+              <TitleEditors peers={peers.filter((p) => p.field === "title" && p.clientId !== provider.awareness?.clientID)} />
+              <TitleInput
+                ytext={titleText}
+                editable={canEdit}
+                onEnter={() => editor?.commands.focus("start")}
+                onFocusChange={(focused) => provider.awareness?.setLocalStateField("field", focused ? "title" : null)}
+              />
               {!canEdit && (
                 <p className="no-print mt-1 flex items-center gap-1.5 text-sm text-muted">
                   <Icon name="eye" size={14} /> View only{meta.owner ? ` · owned by ${meta.owner.name}` : ""}
@@ -372,23 +379,34 @@ function useFollow(editor: Editor | null, provider: HocuspocusProvider, sid: str
 function Presence({ peers, selfId, followSid, onFollow, onRename }: { peers: Peer[]; selfId?: number; followSid: string | null; onFollow: (sid: string | null) => void; onRename: ((name: string) => void) | null }) {
   const others = peers.filter((p) => p.clientId !== selfId);
   const self = peers.find((p) => p.clientId === selfId);
-  const shown = others.slice(0, 4);
+  const shown = others.slice(0, 3);
   return (
     <div className="flex items-center gap-2">
-      <ul className="flex -space-x-1.5" aria-label="People in this note">
-        {shown.map((p) => (
-          <li key={p.clientId}>
-            <button
-              onClick={() => onFollow(followSid === p.user.sid ? null : p.user.sid)}
-              title={followSid === p.user.sid ? `Stop following ${p.user.name}` : `Follow ${p.user.name}`}
-              className={`block rounded-full ${followSid === p.user.sid ? "ring-2 ring-accent ring-offset-2 ring-offset-bg" : ""}`}
-            >
-              <Avatar name={p.user.name} src={p.user.avatar} color={p.user.color} />
-            </button>
-          </li>
-        ))}
+      {/* Everyone else in the note, by name. Click someone to follow their cursor. */}
+      <ul className="flex items-center gap-1" aria-label="People in this note">
+        {shown.map((p) => {
+          const following = followSid === p.user.sid;
+          return (
+            <li key={p.clientId}>
+              <button
+                onClick={() => onFollow(following ? null : p.user.sid)}
+                title={following ? `Stop following ${p.user.name}` : `Follow ${p.user.name}'s cursor`}
+                className={`flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 text-sm hover:bg-hover ${following ? "border-accent" : "border-line"}`}
+              >
+                <Avatar name={p.user.name} src={p.user.avatar} color={p.user.color} size={24} />
+                <span className="hidden max-w-28 truncate lg:inline">{p.user.name}</span>
+                <span className="size-1.5 rounded-full bg-green-500" aria-label="online" />
+              </button>
+            </li>
+          );
+        })}
         {others.length > shown.length && (
-          <li className="grid size-7 place-items-center rounded-full bg-hover text-[11px] font-semibold ring-2 ring-bg">+{others.length - shown.length}</li>
+          <li
+            title={others.slice(shown.length).map((p) => p.user.name).join(", ")}
+            className="grid h-7 place-items-center rounded-full bg-hover px-2 text-xs font-semibold"
+          >
+            +{others.length - shown.length}
+          </li>
         )}
       </ul>
       {self && (
@@ -406,6 +424,19 @@ function Presence({ peers, selfId, followSid, onFollow, onRename }: { peers: Pee
           {self.user.name} <span className="text-muted">(you)</span>
         </button>
       )}
+    </div>
+  );
+}
+
+/** The title has no in-text cursors, so name whoever is typing in it. */
+function TitleEditors({ peers }: { peers: Peer[] }) {
+  return (
+    <div aria-live="polite" className="no-print flex h-6 items-center gap-1.5">
+      {peers.map((p) => (
+        <span key={p.clientId} className="rounded px-1.5 py-0.5 text-xs font-semibold text-white" style={{ background: p.user.color }}>
+          {p.user.name} is editing the title
+        </span>
+      ))}
     </div>
   );
 }
