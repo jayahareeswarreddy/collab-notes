@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Duplex } from "node:stream";
 import { Server } from "@hocuspocus/server";
 import next from "next";
-import { collabConfiguration, registerHocuspocus, type CollabContext } from "../src/lib/server/collab";
+import { collabConfiguration, registerHocuspocus, sweepEmptyNotes, type CollabContext } from "../src/lib/server/collab";
 
 type RequestHandler = (req: IncomingMessage, res: ServerResponse) => Promise<void>;
 type UpgradeHandler = (req: IncomingMessage, socket: Duplex, head: Buffer) => Promise<void>;
@@ -50,6 +50,23 @@ export async function startServer(opts: { port: number; withNext?: boolean; dev?
 
   registerHocuspocus(server.hocuspocus);
   await server.listen();
+
+  // Clean up notes that were created but never written in.
+  const sweep = () => {
+    try {
+      sweepEmptyNotes(server.hocuspocus);
+    } catch (err) {
+      console.error("[sweepEmptyNotes]", err);
+    }
+  };
+  sweep();
+  const timer = setInterval(sweep, 10 * 60 * 1000);
+  timer.unref();
+  const destroy = server.destroy.bind(server);
+  server.destroy = async () => {
+    clearInterval(timer);
+    return destroy();
+  };
   return server;
 }
 

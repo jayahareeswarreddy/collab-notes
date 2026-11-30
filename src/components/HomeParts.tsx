@@ -22,10 +22,17 @@ export function NotesList() {
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/notes")
+    // Also ask which locally remembered notes are gone, so we never link to a 404.
+    const check = loadRecent().map((n) => n.id).join(",");
+    fetch(`/api/notes?check=${encodeURIComponent(check)}`)
       .then((r) => r.json())
-      .then((d: { notes: { id: string; title: string; updatedAt: number; owned: boolean; linkAccess: Row["linkAccess"] }[] }) => {
-        if (alive) setServer(d.notes.map((n) => ({ id: n.id, title: n.title, at: n.updatedAt, owned: n.owned, linkAccess: n.linkAccess })));
+      .then((d: { notes: { id: string; title: string; updatedAt: number; owned: boolean; linkAccess: Row["linkAccess"] }[]; missing?: string[] }) => {
+        if (!alive) return;
+        if (d.missing?.length) {
+          d.missing.forEach(forgetNote);
+          setLocal(loadRecent());
+        }
+        setServer(d.notes.map((n) => ({ id: n.id, title: n.title, at: n.updatedAt, owned: n.owned, linkAccess: n.linkAccess })));
       })
       .catch(() => alive && setServer([]));
     return () => {
@@ -50,6 +57,7 @@ export function NotesList() {
   }
 
   const rows = new Map<string, Row>();
+  if (server === null) return null; // wait for the check so stale links never flash up
   for (const n of local) rows.set(n.id, { id: n.id, title: n.title, at: n.visitedAt, owned: false });
   for (const n of server ?? []) rows.set(n.id, { ...n, at: Math.max(n.at, rows.get(n.id)?.at ?? 0) });
   const list = [...rows.values()].sort((a, b) => b.at - a.at);

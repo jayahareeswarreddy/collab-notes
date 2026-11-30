@@ -8,7 +8,7 @@ import { EditorContent, useEditorState, type Editor } from "@tiptap/react";
 import { yXmlFragmentToProsemirrorJSON } from "@tiptap/y-tiptap";
 import { loadIdentity, saveIdentity, type Identity } from "@/lib/identity";
 import { useMe, signInUrl, type Me } from "@/lib/me";
-import { rememberNote } from "@/lib/recent";
+import { forgetNote, rememberNote } from "@/lib/recent";
 import { createThread, useThreads } from "@/lib/threads";
 import { useNoteEditor } from "./editor/useNoteEditor";
 import { threadsAtSelection } from "./editor/comment-mark";
@@ -38,7 +38,10 @@ export default function NoteRoom({ id }: { id: string }) {
     if (res.ok) {
       const meta = (await res.json()) as NoteMeta;
       setState((s) => (s.kind === "ready" && JSON.stringify(s.meta) === JSON.stringify(meta) ? s : { kind: "ready", meta }));
-    } else setState({ kind: "error", status: res.status });
+    } else {
+      if (res.status === 404) forgetNote(id);
+      setState({ kind: "error", status: res.status });
+    }
   }, [id]);
 
   useEffect(() => {
@@ -47,7 +50,10 @@ export default function NoteRoom({ id }: { id: string }) {
       .then(async (res) => {
         if (!alive) return;
         if (res.ok) setState({ kind: "ready", meta: (await res.json()) as NoteMeta });
-        else setState({ kind: "error", status: res.status });
+        else {
+          if (res.status === 404) forgetNote(id); // don't keep offering a dead link on the home page
+          setState({ kind: "error", status: res.status });
+        }
       })
       .catch(() => alive && setState({ kind: "error", status: 0 }));
     return () => {
@@ -175,11 +181,14 @@ function Room(props: {
     return () => ro.disconnect();
   }, []);
 
-  // Tab title + "recent notes" list.
+  // Tab title + "recent notes" list. Empty notes aren't remembered: they
+  // aren't saved, so listing them would only lead to "Note not found" later.
+  const bodyEmpty = useEditorState({ editor, selector: ({ editor: e }) => e?.isEmpty ?? true });
   useEffect(() => {
     document.title = `${title || "Untitled"} · Collab Notes`;
-    rememberNote(meta.id, title);
-  }, [title, meta.id]);
+    if (title || !bodyEmpty) rememberNote(meta.id, title);
+    else forgetNote(meta.id);
+  }, [title, bodyEmpty, meta.id]);
 
   // Highlight the comment thread under the cursor.
   useEffect(() => {

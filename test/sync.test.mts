@@ -168,3 +168,60 @@ test("named versions are saved on request and auto-snapshots on store", async ()
   assert.equal(restored.getText("t").toString(), "draft one");
   a.close();
 });
+
+test("empty notes are not saved, hidden from lists, and swept after the grace period", async () => {
+  const { sweepEmptyNotes, EMPTY_NOTE_TTL } = await import("../src/lib/server/collab");
+  db.createNote("emptynote1", alice.id);
+  db.createNote("fullnote01", alice.id);
+
+  // The editor adds a blank paragraph on open; that alone must not count as content.
+  const e = connect("emptynote1");
+  const f = connect("fullnote01");
+  await Promise.all([e.synced, f.synced]);
+  e.doc.getXmlFragment("default").insert(0, [new Y.XmlElement("paragraph")]);
+  f.doc.getText("title").insert(0, "Real note");
+  await sleep(2500); // store debounce
+  e.close();
+  f.close();
+  await sleep(300);
+
+  assert.equal(db.hasContent("emptynote1"), false, "empty note has no stored document");
+  assert.equal(db.hasContent("fullnote01"), true);
+  assert.equal(db.listVersions("emptynote1").length, 0, "no auto snapshot for an empty note");
+  const listed = db.listNotesForUser(alice.id).map((n) => n.id);
+  assert.ok(!listed.includes("emptynote1"), "empty note is not listed");
+  assert.ok(listed.includes("fullnote01"));
+  assert.deepEqual(db.missingNotes(["emptynote1", "fullnote01", "neverexist"]), ["emptynote1", "neverexist"]);
+
+  // Within the grace period the link still works; afterwards it is deleted.
+  sweepEmptyNotes(server.hocuspocus);
+  assert.ok(db.getNote("emptynote1"), "kept during grace period");
+  sweepEmptyNotes(server.hocuspocus, Date.now() + EMPTY_NOTE_TTL + 1000);
+  assert.equal(db.getNote("emptynote1"), undefined, "swept after grace period");
+  assert.ok(db.getNote("fullnote01"), "notes with content are never swept");
+});
+
+test("clearing a note's content drops the stored copy instead of keeping stale text", async () => {
+  db.createNote("clearme001", null);
+  const a = connect("clearme001");
+  await a.synced;
+  const title = a.doc.getText("title");
+  title.insert(0, "temp");
+  await sleep(2500);
+  assert.equal(db.hasContent("clearme001"), true);
+  title.delete(0, title.length);
+  await sleep(2500);
+  assert.equal(db.hasContent("clearme001"), false);
+  a.close();
+});
+
+test("a store that lands after the note was deleted does not throw", async () => {
+  db.createNote("deleted001", null);
+  const a = connect("deleted001");
+  await a.synced;
+  a.text.insert(0, "pending");
+  db.deleteNote("deleted001"); // before the debounced store fires
+  await sleep(2500);
+  assert.equal(db.getNote("deleted001"), undefined);
+  a.close();
+});

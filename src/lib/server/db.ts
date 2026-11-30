@@ -113,7 +113,9 @@ export function listNotesForAnon(anonOwner: string) {
   return db
     .prepare(
       `SELECT id, title, link_access, updated_at, 1 AS owned FROM notes
-       WHERE owner_id IS NULL AND anon_owner = ? ORDER BY updated_at DESC LIMIT 200`,
+       WHERE owner_id IS NULL AND anon_owner = ?
+         AND EXISTS (SELECT 1 FROM documents d WHERE d.note_id = notes.id)
+       ORDER BY updated_at DESC LIMIT 200`,
     )
     .all(anonOwner) as { id: string; title: string; link_access: LinkAccess; updated_at: number; owned: number }[];
 }
@@ -159,7 +161,8 @@ export function listNotesForUser(userId: string) {
       `SELECT n.id, n.title, n.link_access, n.updated_at, n.owner_id = ? AS owned
        FROM notes n
        LEFT JOIN visits v ON v.note_id = n.id AND v.user_id = ?
-       WHERE n.owner_id = ? OR (v.user_id IS NOT NULL AND (n.link_access != 'private' OR n.owner_id = ?))
+       WHERE (n.owner_id = ? OR (v.user_id IS NOT NULL AND (n.link_access != 'private' OR n.owner_id = ?)))
+         AND EXISTS (SELECT 1 FROM documents d WHERE d.note_id = n.id)
        ORDER BY n.updated_at DESC
        LIMIT 200`,
     )
@@ -171,12 +174,44 @@ export function loadDocument(noteId: string): Uint8Array | null {
   return row ? new Uint8Array(row.data) : null;
 }
 
-export function storeDocument(noteId: string, data: Uint8Array, title: string) {
-  db.prepare(
-    `INSERT INTO documents (note_id, data) VALUES (?, ?)
-     ON CONFLICT (note_id) DO UPDATE SET data = excluded.data`,
-  ).run(noteId, data);
-  db.prepare("UPDATE notes SET title = ?, updated_at = ? WHERE id = ?").run(title.slice(0, 200), Date.now(), noteId);
+/**
+ * Save a note's document. Empty documents are not kept: the stored copy is
+ * dropped, so a note nobody wrote anything in has no `documents` row. Lists
+ * skip such notes and `deleteEmptyNotes` removes them after a grace period.
+ * Returns false if the note no longer exists (deleted while still open).
+ */
+export function storeDocument(noteId: string, data: Uint8Array, title: string, empty = false): boolean {
+  if (!getNote(noteId)) return false;
+  if (empty) {
+    db.prepare("DELETE FROM documents WHERE note_id = ?").run(noteId);
+  } else {
+    db.prepare(
+      `INSERT INTO documents (note_id, data) VALUES (?, ?)
+       ON CONFLICT (note_id) DO UPDATE SET data = excluded.data`,
+    ).run(noteId, data);
+  }
+  db.prepare("UPDATE notes SET title = ?, updated_at = ? WHERE id = ?").run(empty ? "" : title.slice(0, 200), Date.now(), noteId);
+  return true;
+}
+
+/** True if the note has saved content (title or body). */
+export const hasContent = (noteId: string) => !!db.prepare("SELECT 1 FROM documents WHERE note_id = ?").get(noteId);
+
+/** Of the given IDs, the ones that don't exist or have nothing in them. */
+export function missingNotes(ids: string[]): string[] {
+  const has = db.prepare("SELECT 1 FROM notes n JOIN documents d ON d.note_id = n.id WHERE n.id = ?");
+  return ids.filter((id) => !has.get(id));
+}
+
+/** Delete notes with no content that nobody has touched since `before`, except those in `keep` (open right now). */
+export function deleteEmptyNotes(before: number, keep: (id: string) => boolean = () => false): number {
+  const rows = db
+    .prepare("SELECT id FROM notes n WHERE updated_at < ? AND NOT EXISTS (SELECT 1 FROM documents d WHERE d.note_id = n.id)")
+    .all(before) as { id: string }[];
+  const del = db.prepare("DELETE FROM notes WHERE id = ?");
+  let n = 0;
+  for (const { id } of rows) if (!keep(id)) n += Number(del.run(id).changes);
+  return n;
 }
 
 export function latestVersionTime(noteId: string): number | null {
